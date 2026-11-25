@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:flutter/widgets.dart' show TextEditingController;
+
 import '../protocol/types.dart' show Bounds;
 import '../types.dart';
 
@@ -147,12 +149,81 @@ class ExecutionerElement {
   }
 }
 
+/// Configuration for an input field used in [ExecutionerActions.bindForm].
+class ExecutionerFormField {
+  const ExecutionerFormField({
+    this.id,
+    this.label,
+    this.sensitive = false,
+    this.controller,
+    this.controllerGetter,
+    this.getValue,
+    this.setValue,
+    this.metadata = const {},
+  });
+
+  /// Optional explicit element id. When null, defaults to `[prefix]-[fieldName]-input`.
+  final String? id;
+
+  /// Human-readable accessibility label.
+  final String? label;
+
+  /// When true, values are redacted in snapshots and logs.
+  final bool sensitive;
+
+  /// Direct reference to a Flutter [TextEditingController].
+  final TextEditingController? controller;
+
+  /// Dynamic getter returning a [TextEditingController] (e.g. from GetX / Provider).
+  final TextEditingController? Function()? controllerGetter;
+
+  /// Getter returning the current string value.
+  final ExecutionerValueGetter? getValue;
+
+  /// Callback setting the string value.
+  final void Function(String text)? setValue;
+
+  /// Optional metadata map for snapshot props.
+  final Map<String, dynamic> metadata;
+}
+
+/// Configuration for a button or tappable control used in [ExecutionerActions.bindForm].
+class ExecutionerFormButton {
+  const ExecutionerFormButton({
+    this.id,
+    this.label,
+    this.role = 'button',
+    required this.onTap,
+    this.sensitive = false,
+    this.metadata = const {},
+  });
+
+  /// Optional explicit element id. When null, defaults to `[prefix]-[buttonName]-button`.
+  final String? id;
+
+  /// Human-readable accessibility label.
+  final String? label;
+
+  /// Accessibility-style role: button, checkbox, switch, tab, etc.
+  final String role;
+
+  /// Handler executed on tap.
+  final ExecutionerTapHandler onTap;
+
+  /// When true, values are redacted in snapshots and logs.
+  final bool sensitive;
+
+  /// Optional metadata map for snapshot props.
+  final Map<String, dynamic> metadata;
+}
+
 /// Registry + dispatcher for [ExecutionerElement]s.
 ///
 /// Apps register elements once (declaratively or via framework widgets) and the
 /// registry handles snapshot serialization and command dispatch for every app.
 class ExecutionerActions {
   final Map<String, ExecutionerElement> _elements = {};
+  final Map<String, Set<String>> _formElementIds = {};
 
   /// Register or replace an element.
   ExecutionerElement add(ExecutionerElement element) {
@@ -274,6 +345,152 @@ class ExecutionerActions {
         metadata: metadata,
       ),
     );
+  }
+
+  /// Binds an entire form or screen at once, generating input and tap elements
+  /// with a unified [prefix], [visibleGetter], and [enabledGetter].
+  ///
+  /// This drastically reduces boilerplate by letting you declare inputs and
+  /// buttons in a single dictionary instead of writing individual registrations.
+  ///
+  /// ### Supported values in [inputs]:
+  /// - [TextEditingController]: Automatically reads `.text` and sets `.text = value`.
+  /// - `TextEditingController? Function()`: Dynamic getter for state managers like GetX.
+  /// - [ExecutionerFormField]: Fine-grained config with custom labels, sensitivity, etc.
+  /// - `void Function(String)`: Direct setter callback.
+  ///
+  /// ### Supported values in [taps]:
+  /// - [ExecutionerTapHandler]: Tap callback (e.g. `() => controller.submit()`).
+  /// - [ExecutionerFormButton]: Fine-grained config with custom role, label, or id.
+  ///
+  /// Generated IDs follow the pattern:
+  /// - Inputs: `[prefix]-[key]-input` (or `[prefix]-[key]` if key already ends with `-input`)
+  /// - Taps: `[prefix]-[key]-button` (or `[prefix]-[key]` if key already ends with `-button` or `-btn`)
+  ///
+  /// Returns the list of registered [ExecutionerElement]s.
+  List<ExecutionerElement> bindForm({
+    required String prefix,
+    Map<String, dynamic> inputs = const {},
+    Map<String, dynamic> taps = const {},
+    ExecutionerFlagGetter? visibleGetter,
+    ExecutionerFlagGetter? enabledGetter,
+    ExecutionerBoundsResolver? boundsResolver,
+  }) {
+    final registered = <ExecutionerElement>[];
+    final idSet = _formElementIds.putIfAbsent(prefix, () => <String>{});
+
+    // 1. Process inputs
+    inputs.forEach((fieldName, config) {
+      final defaultId = fieldName.endsWith('-input')
+          ? '$prefix-$fieldName'
+          : '$prefix-$fieldName-input';
+      String id = defaultId;
+      String? label;
+      bool sensitive = false;
+      ExecutionerValueGetter? valueGetter;
+      void Function(String)? setValue;
+      Map<String, dynamic> metadata = const {};
+
+      if (config is TextEditingController) {
+        valueGetter = () => config.text;
+        setValue = (val) => config.text = val;
+      } else if (config is TextEditingController? Function()) {
+        valueGetter = () => config()?.text ?? '';
+        setValue = (val) {
+          final ctrl = config();
+          if (ctrl != null) ctrl.text = val;
+        };
+      } else if (config is ExecutionerFormField) {
+        if (config.id != null) id = config.id!;
+        label = config.label;
+        sensitive = config.sensitive;
+        metadata = config.metadata;
+
+        if (config.controller != null) {
+          valueGetter = () => config.controller!.text;
+          setValue = (val) => config.controller!.text = val;
+        } else if (config.controllerGetter != null) {
+          valueGetter = () => config.controllerGetter!()?.text ?? '';
+          setValue = (val) {
+            final ctrl = config.controllerGetter!();
+            if (ctrl != null) ctrl.text = val;
+          };
+        } else {
+          valueGetter = config.getValue;
+          setValue = config.setValue;
+        }
+      } else if (config is void Function(String)) {
+        setValue = config;
+      }
+
+      final element = onInput(
+        id,
+        label: label ?? fieldName,
+        sensitive: sensitive,
+        visibleGetter: visibleGetter,
+        enabledGetter: enabledGetter,
+        valueGetter: valueGetter,
+        setValue: setValue,
+        boundsResolver: boundsResolver,
+        metadata: metadata,
+      );
+
+      registered.add(element);
+      idSet.add(element.id);
+    });
+
+    // 2. Process buttons / taps
+    taps.forEach((buttonName, handler) {
+      final defaultId = buttonName.endsWith('-button') || buttonName.endsWith('-btn')
+          ? '$prefix-$buttonName'
+          : '$prefix-$buttonName-button';
+      String id = defaultId;
+      String? label;
+      String role = 'button';
+      bool sensitive = false;
+      ExecutionerTapHandler? tapHandler;
+      Map<String, dynamic> metadata = const {};
+
+      if (handler is ExecutionerFormButton) {
+        if (handler.id != null) id = handler.id!;
+        label = handler.label;
+        role = handler.role;
+        sensitive = handler.sensitive;
+        metadata = handler.metadata;
+        tapHandler = handler.onTap;
+      } else if (handler is ExecutionerTapHandler) {
+        tapHandler = handler;
+      }
+
+      if (tapHandler != null) {
+        final element = onTap(
+          id,
+          role: role,
+          label: label ?? buttonName,
+          sensitive: sensitive,
+          visibleGetter: visibleGetter,
+          enabledGetter: enabledGetter,
+          onTap: tapHandler,
+          boundsResolver: boundsResolver,
+          metadata: metadata,
+        );
+
+        registered.add(element);
+        idSet.add(element.id);
+      }
+    });
+
+    return registered;
+  }
+
+  /// Unregisters all elements that were registered by [bindForm] with [prefix].
+  void unbindForm(String prefix) {
+    final ids = _formElementIds.remove(prefix);
+    if (ids != null) {
+      for (final id in ids) {
+        remove(id);
+      }
+    }
   }
 
   ExecutionerElement? _find(String elementId) {

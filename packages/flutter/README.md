@@ -205,6 +205,30 @@ void registerAppActions(ExecutionerActions actions) {
       }
     },
   );
+
+  // ── Pro-Tip: Fast Form Auto-Binding (Reduces 75% boilerplate!) ────────────
+  // Bind an entire screen's controllers and buttons in a single dictionary:
+  actions.bindForm(
+    prefix: 'register',
+    visibleGetter: () => isScreen('/register'),
+    inputs: {
+      'name': nameController,            // Auto creates 'register-name-input'
+      'email': emailController,          // Auto creates 'register-email-input'
+      'password': ExecutionerFormField(
+        label: 'Password',
+        sensitive: true,                 // Auto-redacts in AI snapshots
+        controller: passwordController,
+      ),
+    },
+    taps: {
+      'submit': () => handleRegister(),  // Auto creates 'register-submit-button'
+      'terms': ExecutionerFormButton(
+        role: 'checkbox',
+        label: 'Accept terms',
+        onTap: () => termsAccepted.toggle(),
+      ),
+    },
+  );
 }
 ```
 

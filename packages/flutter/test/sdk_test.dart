@@ -150,6 +150,118 @@ void main() {
       expect(ok.accessibilityLabel, 'OK');
       expect(ok.actions, contains('tap'));
     });
+
+    test('bindForm registers inputs and taps with auto-naming and visibility', () async {
+      final actions = ExecutionerActions();
+      var isVisible = true;
+      var nameValue = '';
+      var submitted = false;
+
+      actions.bindForm(
+        prefix: 'sign-up',
+        visibleGetter: () => isVisible,
+        inputs: {
+          'name': (String val) => nameValue = val,
+          'email-input': (String val) {},
+        },
+        taps: {
+          'submit': () => submitted = true,
+          'terms-btn': () {},
+        },
+      );
+
+      // Verify generated element IDs
+      expect(actions.contains('sign-up-name-input'), isTrue);
+      expect(actions.contains('sign-up-email-input'), isTrue);
+      expect(actions.contains('sign-up-submit-button'), isTrue);
+      expect(actions.contains('sign-up-terms-btn'), isTrue);
+
+      // Verify input execution
+      await actions.dispatch(
+        const PerformActionRequest(
+          action: 'input',
+          elementId: 'sign-up-name-input',
+          text: 'Alice',
+        ),
+      );
+      expect(nameValue, 'Alice');
+
+      // Verify tap execution
+      await actions.dispatch(
+        const PerformActionRequest(
+          action: 'tap',
+          elementId: 'sign-up-submit-button',
+        ),
+      );
+      expect(submitted, isTrue);
+
+      // Verify visibility inheritance
+      isVisible = false;
+      expect(
+        () => actions.dispatch(
+          const PerformActionRequest(
+            action: 'tap',
+            elementId: 'sign-up-submit-button',
+          ),
+        ),
+        throwsA(isA<ExecutionerActionException>()),
+      );
+    });
+
+    test('bindForm unbindForm removes all elements for that prefix', () {
+      final actions = ExecutionerActions();
+      actions.bindForm(
+        prefix: 'login',
+        inputs: {'email': (String _) {}},
+        taps: {'login': () {}},
+      );
+      expect(actions.contains('login-email-input'), isTrue);
+      expect(actions.contains('login-login-button'), isTrue);
+
+      actions.unbindForm('login');
+      expect(actions.contains('login-email-input'), isFalse);
+      expect(actions.contains('login-login-button'), isFalse);
+    });
+
+    test('bindForm supports ExecutionerFormField and ExecutionerFormButton', () async {
+      final actions = ExecutionerActions();
+      var checked = false;
+
+      actions.bindForm(
+        prefix: 'checkout',
+        inputs: {
+          'cvv': const ExecutionerFormField(
+            sensitive: true,
+            label: 'Security code',
+          ),
+        },
+        taps: {
+          'agree': ExecutionerFormButton(
+            role: 'checkbox',
+            label: 'I agree',
+            onTap: () => checked = true,
+          ),
+        },
+      );
+
+      final cvv = actions['checkout-cvv-input'];
+      expect(cvv, isNotNull);
+      expect(cvv!.sensitive, isTrue);
+      expect(cvv.effectiveLabel, 'Security code');
+
+      final agree = actions['checkout-agree-button'];
+      expect(agree, isNotNull);
+      expect(agree!.role, 'checkbox');
+      expect(agree.effectiveLabel, 'I agree');
+
+      await actions.dispatch(
+        const PerformActionRequest(
+          action: 'tap',
+          elementId: 'checkout-agree-button',
+        ),
+      );
+      expect(checked, isTrue);
+    });
   });
 
   group('XecutionerPolicy', () {
