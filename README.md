@@ -35,13 +35,12 @@ Developer's agent (their loop, model, chat UI)
    ├─ Pending-command tracker
    └─ WebSocket channel (default :8787/xecutioner)
    ▼
-@xecutioner/react-native          xecutioner_flutter
-   ├─ Xecutioner.init + ExecutionerActions (preferred)
-   ├─ createUiClient (low-level / demos)
-   ├─ Snapshot + executors
-   ├─ XecutionerPolicy + reconnect + observables
-   └─ React Navigation adapter       ├─ GoRouter / Navigator / GetX adapters
-                                     └─ Optional host / inspector widgets
+@xecutioner/react-native                 xecutioner_flutter
+   ├─ Xecutioner.init + ExecutionerActions  ├─ Xecutioner.init + ExecutionerActions
+   ├─ createUiClient (low-level)            ├─ createUiClient (low-level)
+   ├─ XecutionerPolicy + reconnect          ├─ XecutionerPolicy + reconnect + streams
+   └─ React Navigation adapter              ├─ GoRouter / Navigator / GetX adapters
+                                            └─ Optional host / inspector widgets
 ```
 
 ## Monorepo
@@ -51,7 +50,7 @@ packages/
   protocol/       # JSON Schema, generated types, shared helpers, tool defs
   server/         # plugin core, router, WS channel, policy, HTTP helpers
   adapters/       # vercel-ai, openai, anthropic exporters + agent runners
-  react-native/   # thin RN / host-tree client
+  react-native/   # RN / JS client (Xecutioner.init SDK + thin createUiClient)
   flutter/        # Dart / Flutter client (pub package; outside pnpm)
   testing/        # mocks, conformance fixtures, scripted agent, eval stubs
 examples/
