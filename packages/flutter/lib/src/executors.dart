@@ -358,7 +358,7 @@ Future<CommandResult> executeCommand(
           errorCode: 'element_not_found',
           errorMessage: 'Host node not found: $elementId',
           snapshot: snapshot,
-        ),
+        ) ,
       );
     }
 
