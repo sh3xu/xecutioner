@@ -1,8 +1,12 @@
 # Using Xecutioner in Flutter
 
-The Flutter / Dart client (`xecutioner_flutter`) is a thin host: it connects to `@xecutioner/server` over WebSocket, serializes the UI tree you supply, and executes tap / scroll / input / navigate commands. You keep your app UI, navigation, and agent loop.
+The Flutter / Dart client (`xecutioner_flutter`) connects to `@xecutioner/server` over WebSocket, exposes a semantic UI surface to the agent, and executes tap / scroll / input / navigate commands. You keep your app UI, navigation, and agent loop.
+
+**Preferred API:** `Xecutioner.init` + `ExecutionerActions`  
+**Low-level API:** `createUiClient` + `HostHooks` (demos, conformance, custom hosts)
 
 Package path: [`packages/flutter`](../packages/flutter)  
+Feature reference: [`packages/flutter/README.md`](../packages/flutter/README.md)  
 Demo: [`examples/flutter-chat-demo`](../examples/flutter-chat-demo)
 
 ## Install
@@ -18,9 +22,11 @@ dependencies:
 
 ```bash
 dart pub get
+# or in a Flutter app:
+flutter pub get
 ```
 
-There is no hard dependency on `go_router` or the Flutter SDK for the core client. Unit tests and demos run as pure Dart. In a Flutter app, wrap your real `GoRouter` with the duck-typed `GoRouterLike` surface (or use `createGoRouterAdapter` with a thin adapter).
+There is no hard dependency on `go_router` or GetX. Adapters are duck-typed / closure-based so unit tests run as pure Dart.
 
 ## End-to-end flow
 
@@ -29,28 +35,47 @@ Your agent (Node)  --tools-->  @xecutioner/server (WS :8787/xecutioner)
                                       |
                                same sessionId
                                       |
-                               xecutioner_flutter client in the app
+                               Xecutioner.init in the Flutter app
                                       |
-                         getRootNode / performAction / navigation
+                    ExecutionerActions + NavigationAdapter + policy
 ```
 
-1. Backend listens and registers tools for a `sessionId`.
-2. Flutter client connects with the **same** `sessionId`.
+1. Backend listens and binds tools for a `sessionId`.
+2. Flutter SDK connects with the **same** `sessionId`.
 3. Agent calls `ui_*` tools; server forwards commands; client returns results.
 
-## Minimal integration
+## Minimal integration (preferred)
 
 ```dart
 import 'package:xecutioner_flutter/xecutioner_flutter.dart';
 
-late final UiClient client;
+late final Xecutioner xecutioner;
+final actions = ExecutionerActions();
+
+void registerActions() {
+  actions.onInput(
+    'email-input',
+    label: 'Email',
+    getValue: () => emailController.text,
+    setValue: (text) => emailController.text = text,
+  );
+  actions.onTap(
+    'submit-order',
+    label: 'Submit order',
+    onTap: () => submitOrder(),
+  );
+}
 
 Future<void> startXecutioner({
   required String sessionId,
   required GoRouterLike router,
 }) async {
-  final contextReader = createAppContextReader(
-    CreateAppContextReaderOptions(
+  registerActions();
+
+  xecutioner = await Xecutioner.init(
+    XecutionerConfig(
+      url: 'ws://127.0.0.1:8787/xecutioner', // use wss:// in production
+      sessionId: sessionId,
       app: const AppInfo(
         name: 'Shop',
         description: 'Orders and checkout',
@@ -78,145 +103,129 @@ Future<void> startXecutioner({
           reachableFrom: ['order_detail'],
         ),
       ],
-    ),
-  );
-
-  client = createUiClient(
-    UiClientOptions(
-      url: 'ws://127.0.0.1:8787/xecutioner', // use wss:// in production
-      sessionId: sessionId,
-      hooks: HostHooks(
-        getRootNode: buildHostTree,
-        contextReader: contextReader,
-        performAction: onPerformAction,
-        onAiActing: (acting) {
-          // Optional: show "AI is acting" banner
-        },
-        onApprovalRequest: (payload) async {
-          // Optional: prompt the user; return false to block
-          return true;
-        },
+      actions: actions,
+      policy: const XecutionerPolicy(
+        approvalElementPatterns: ['submit-order'],
+        redactElementPatterns: ['*-password', '*-cvv'],
       ),
+      onApprovalRequest: (request) async {
+        // Prompt the user; return false to block
+        return true;
+      },
+      onAiActing: (acting) {
+        // Optional: show "AI is acting" banner
+      },
     ),
   );
-
-  await client.connect();
 }
 
 void stopXecutioner() {
-  client.disconnect();
+  xecutioner.dispose();
 }
 ```
 
-## Host UI tree (`getRootNode`)
+## ExecutionerActions
 
-v1 does **not** walk Flutter Semantics automatically. You build a `HostUiNode` tree (or a subset of the current screen) and return it from `getRootNode`.
-
-Stable ids (`testID`) are what the model taps:
+Register interactive elements once. The registry builds snapshot nodes and dispatches commands — no per-app `performAction` switch required.
 
 ```dart
-HostUiNode buildHostTree() {
-  return HostUiNode(
-    testID: 'screen-checkout',
-    accessibilityRole: 'summary',
-    accessibilityLabel: 'Checkout',
-    children: [
-      HostUiNode(
-        testID: 'email-input',
-        accessibilityRole: 'textbox',
-        accessibilityLabel: 'Email',
-        props: {'value': currentEmail},
-        accessibilityValue: AccessibilityValue(text: currentEmail),
-      ),
-      HostUiNode(
-        testID: 'submit-order',
-        accessibilityRole: 'button',
-        accessibilityLabel: 'Submit order',
-      ),
-      HostUiNode(
-        testID: 'password',
-        accessibilityRole: 'textbox',
-        accessibilityLabel: 'Password',
-        xecutionerRedact: true, // label becomes [redacted]; value omitted
-        accessibilityValue: AccessibilityValue(text: secret),
-      ),
-    ],
-  );
-}
+actions.onInput(
+  'search-input',
+  label: 'Search query',
+  visibleGetter: () => isSearchScreen,
+  getValue: () => searchController.text,
+  setValue: (text) => searchController.text = text,
+);
+
+actions.onTap(
+  'search-submit',
+  label: 'Search',
+  visibleGetter: () => isSearchScreen,
+  onTap: () => performSearch(),
+);
+
+actions.onTap(
+  'terms-checkbox',
+  role: 'checkbox',
+  label: 'I accept terms',
+  checkedGetter: () => termsAccepted,
+  onTap: () => termsAccepted = !termsAccepted,
+);
+
+actions.onScroll(
+  'feed-list',
+  label: 'Activity feed',
+  onScroll: ({direction, amount}) async {
+    // Scroll your list controller
+  },
+);
+
+// Sensitive fields are redacted in snapshots
+actions.onInput(
+  'login-password',
+  label: 'Password',
+  sensitive: true,
+  getValue: () => passwordController.text,
+  setValue: (text) => passwordController.text = text,
+);
 ```
 
-| Field                                       | Purpose                                                   |
-| ------------------------------------------- | --------------------------------------------------------- |
-| `testID`                                    | Stable element id (preferred over generated `ref_*`)      |
-| `accessibilityRole`                         | Maps to actions (`button` → tap, `textbox` → input, etc.) |
-| `accessibilityLabel` / `accessibilityValue` | What the model sees                                       |
-| `xecutionerRedact`                          | Redact sensitive fields in snapshots                      |
-| `children`                                  | Nested tree                                               |
-| `actions`                                   | Optional explicit actions override                        |
+Escape hatches on `XecutionerConfig`:
 
-## Applying actions (`performAction`)
+- `getRootNode` — fully custom host tree (registry still used for dispatch)
+- `performAction` — fallback when the registry cannot handle an element/action
 
-Without `performAction`, only in-memory `input` mutation on the host node is applied. For a real app, implement the hook:
-
-```dart
-Future<void> onPerformAction(PerformActionRequest request) async {
-  switch (request.action) {
-    case 'tap':
-      await handleTap(request.elementId);
-    case 'input':
-      await handleInput(request.elementId, request.text ?? '');
-    case 'scroll':
-      await handleScroll(
-        request.elementId,
-        direction: request.direction,
-        amount: request.amount,
-      );
-  }
-}
-```
-
-## Navigation
+## Navigation adapters
 
 ### Declared screen map
 
 Register screens the agent should know about (`ui_get_context` / `ui_navigate`). Use stable `id` values that match what you pass to `navigate`.
 
-### go_router adapter
+### GoRouter
 
-`createGoRouterAdapter` takes a `GoRouterLike` (duck-typed; no hard `go_router` dependency):
+`createGoRouterAdapter` takes a duck-typed `GoRouterLike` (no hard `go_router` dependency):
 
 ```dart
-class MyGoRouterBridge implements GoRouterLike {
-  MyGoRouterBridge(this._router);
-  final GoRouter _router; // from package:go_router
-
-  @override
-  String get location => _router.routerDelegate.currentConfiguration.uri.toString();
-
-  @override
-  List<String> get knownRoutes => const ['orders', 'order_detail', 'checkout'];
-
-  @override
-  List<String> get stack => /* derive from router state */ const [];
-
-  @override
-  List<String> get tabs => const [];
-
-  @override
-  Map<String, dynamic>? get params => /* path/query params */ null;
-
-  @override
-  void go(String location, {Object? extra}) => _router.go(location, extra: extra);
-
-  @override
-  void pop() => _router.pop();
-
-  @override
-  bool canPop() => _router.canPop();
-}
+final navigation = createGoRouterAdapter(
+  CreateGoRouterAdapterOptions(getRouter: () => router),
+);
 ```
 
-Or supply a custom `NavigationAdapter`:
+### Navigator 1.0 (named routes)
+
+```dart
+final navigatorKey = GlobalKey<NavigatorState>();
+final navigatorObserver = ExecutionerNavigatorObserver();
+
+MaterialApp(
+  navigatorKey: navigatorKey,
+  navigatorObservers: [navigatorObserver],
+  routes: myRoutes,
+);
+
+final navigation = createNavigatorAdapter(
+  CreateNavigatorAdapterOptions(
+    navigatorKey: navigatorKey,
+    observer: navigatorObserver,
+  ),
+);
+```
+
+### GetX
+
+```dart
+final navigation = createGetXAdapter(
+  CreateGetXAdapterOptions(
+    currentRoute: () => Get.currentRoute,
+    toNamed: (route, {arguments}) async =>
+        Get.toNamed(route, arguments: arguments),
+    back: () async => Get.back(),
+    knownRoutes: () => ['/home', '/search', '/profile'],
+  ),
+);
+```
+
+### Custom adapter
 
 ```dart
 NavigationAdapter(
@@ -230,21 +239,76 @@ NavigationAdapter(
 );
 ```
 
+## Client policy (`XecutionerPolicy`)
+
+Declarative wildcards (`*`, `?`) evaluated on the client before handlers run:
+
+```dart
+const policy = XecutionerPolicy(
+  approvalElementPatterns: [
+    'payment-confirm-button',
+    'delete-account-button',
+    'transfer-funds-*',
+  ],
+  denyElementPatterns: ['root-admin-*'],
+  redactElementPatterns: ['*-card-cvv', '*-ssn'],
+  approvalScreens: ['/payment'],
+  denyScreens: ['/admin'],
+);
+```
+
+Deny wins over approval. Backend policy still authorizes tool dispatch; client policy adds host-side guardrails and redaction.
+
+## Observability
+
+```dart
+xecutioner.logs.listen((msg) => debugPrint(msg));
+xecutioner.connectionStatus.listen((online) { /* … */ });
+xecutioner.acting.listen((isActing) { /* banner */ });
+```
+
+Log prefixes: `[WS]`, `[CMD]`, `[ACTION]`, `[POLICY]`.
+
+Optional widgets: `XecutionerHost`, `XecutionerInspector` (debug overlay).
+
 ## Session binding
 
 - Prefer a backend-minted `sessionId` (chat session, auth session, booking id, etc.).
-- Pass the **same** id to `Xecutioner.init` / `createUiClient` and to `createOpenAiAgent` / `createVercelAiUiTools`.
+- Pass the **same** id to `Xecutioner.init` and to `createOpenAiAgent` / `createVercelAiUiTools`.
 - Do not rely on client auto-generated `xec_*` ids unless the backend observes `listOnlineSessions()` / `onSessionConnected` before binding tools.
 - Commands for another session are never delivered to this client.
 
 ## Lifecycle
 
-| Call                           | When                                                                |
-| ------------------------------ | ------------------------------------------------------------------- |
-| `client.connect()`             | After hooks are ready (typically after first frame / router mount)  |
-| `client.isConnected()`         | Gate UI that depends on AI control                                  |
-| `client.disconnect()`          | On logout, dispose, or background if you do not want remote control |
-| `client.executeLocal(command)` | Tests / demos without a live server                                 |
+| Call / stream                    | When                                                                |
+| -------------------------------- | ------------------------------------------------------------------- |
+| `Xecutioner.init(config)`        | After router / actions are ready                                    |
+| `connectOnInit` / `connect()`    | Connect to `url` (failures fall back to local mode)                 |
+| `autoReconnect`                  | Reconnect on network loss; also on `AppLifecycleState.resumed`      |
+| `isConnected` / `connectionStatus` | Gate UI that depends on AI control                                |
+| `dispose()`                      | On logout or tear-down                                              |
+| `executeLocal` / `tap` / `input` | Tests and offline demos without a live server                       |
+
+## Low-level client (`createUiClient`)
+
+For demos, conformance, or fully custom hosts:
+
+```dart
+final client = createUiClient(
+  UiClientOptions(
+    url: 'ws://127.0.0.1:8787/xecutioner',
+    sessionId: sessionId,
+    hooks: HostHooks(
+      getRootNode: buildHostTree,
+      contextReader: contextReader,
+      performAction: onPerformAction,
+    ),
+  ),
+);
+await client.connect();
+```
+
+Manual `HostUiNode` trees use stable `testID`s. Mark sensitive nodes with `xecutionerRedact: true`. The package demo (`examples/flutter-chat-demo`) uses this path with `executeLocal`.
 
 ## Local demo (no server)
 
@@ -255,7 +319,7 @@ dart run bin/run_demo.dart
 dart test
 ```
 
-This exercises context → navigate → input → tap via `executeLocal` against a mock host tree.
+Exercises context → navigate → input → tap via `executeLocal` against a mock host tree.
 
 ## Package tests
 
@@ -271,4 +335,4 @@ dart test
 - Agent planning / chat UI
 - Business logic that belongs on your server
 
-Backend owns tools, policy, and session routing. See [backend.md](./backend.md).
+Backend owns tools, server policy, and session routing. See [backend.md](./backend.md).

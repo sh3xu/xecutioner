@@ -16,5 +16,36 @@ export {
   type RuntimeNavState,
   type ScreenDefinition,
 } from "./navigation/index.js";
+export {
+  ExecutionerActionException,
+  ExecutionerActions,
+  type ExecutionerBoundsResolver,
+  ExecutionerElement,
+  type ExecutionerElementOptions,
+  type ExecutionerFlagGetter,
+  type ExecutionerInputHandler,
+  type ExecutionerScrollHandler,
+  type ExecutionerTapHandler,
+  type ExecutionerValueGetter,
+  type Observable,
+  type OnInputOptions,
+  type OnScrollOptions,
+  type OnTapOptions,
+  type Subscription,
+  Xecutioner,
+  XecutionerCommands,
+  type XecutionerConfig,
+  XecutionerPolicy,
+  type XecutionerPolicyDecision,
+  type XecutionerPolicyOptions,
+  xecutionerPatternMatches,
+} from "./sdk/index.js";
 export { captureSnapshot, serializeHostNode } from "./snapshot.js";
-export type { HostHooks, HostUiNode, SnapshotContext } from "./types.js";
+export type {
+  ApprovalRequest,
+  HostHooks,
+  HostUiNode,
+  LastSnapshot,
+  PerformActionRequest,
+  SnapshotContext,
+} from "./types.js";

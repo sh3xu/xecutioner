@@ -9,6 +9,7 @@ import {
 } from "@xecutioner/protocol";
 import { createAppContextReader } from "./navigation/context-reader.js";
 import type { AppContextReader } from "./navigation/types.js";
+import { ExecutionerActionException } from "./sdk/actions.js";
 import { captureSnapshot } from "./snapshot.js";
 import type { HostHooks, HostUiNode } from "./types.js";
 
@@ -17,6 +18,29 @@ export type ExecuteContext = {
   lastSnapshot: Snapshot | null;
   setLastSnapshot: (snapshot: Snapshot) => void;
 };
+
+function errorCodeFor(error: unknown): CommandResult["errorCode"] {
+  if (error instanceof ExecutionerActionException) {
+    return error.code as CommandResult["errorCode"];
+  }
+  const message = error instanceof Error ? error.message : String(error);
+  const codes = [
+    "navigation_unavailable",
+    "element_not_found",
+    "not_actionable",
+    "invalid_arguments",
+    "blocked_by_policy",
+    "stale_snapshot",
+    "unknown_screen",
+    "timeout",
+  ] as const;
+  for (const code of codes) {
+    if (message.includes(code)) {
+      return code;
+    }
+  }
+  return "internal_error";
+}
 
 function resolveContextReader(hooks: HostHooks): AppContextReader | undefined {
   if (hooks.contextReader) {
@@ -295,11 +319,8 @@ export async function executeCommand(
     return buildCommandResult(command.callId, { snapshot: next });
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    const errorCode = message.startsWith("navigation_unavailable")
-      ? "navigation_unavailable"
-      : "internal_error";
     return buildCommandResult(command.callId, {
-      errorCode,
+      errorCode: errorCodeFor(error),
       errorMessage: message,
       snapshot: ctx.lastSnapshot ?? undefined,
     });

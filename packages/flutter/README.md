@@ -3,7 +3,11 @@
 [![Flutter](https://img.shields.io/badge/Flutter-%2302569B.svg?style=flat&logo=Flutter&logoColor=white)](https://flutter.dev)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 
-**`xecutioner_flutter`** is a high-performance, framework-agnostic client SDK for AI in-app UI control. It connects your Flutter app to an AI agent over WebSockets, captures semantic UI snapshots, and executes user actions (tapping, text typing, scrolling, and navigation) dispatched by the AI model.
+**`xecutioner_flutter`** is a framework-agnostic client SDK for AI in-app UI control. It connects your Flutter app to an AI agent over WebSockets, captures semantic UI snapshots, and executes user actions (tapping, text typing, scrolling, and navigation) dispatched by the AI model.
+
+**Preferred API:** `Xecutioner.init` + `ExecutionerActions`  
+**Usage guide:** [docs/flutter.md](../../docs/flutter.md) · Backend: [docs/backend.md](../../docs/backend.md)  
+**Low-level:** `createUiClient` + `HostHooks` (demos / custom hosts; see `examples/flutter-chat-demo`)
 
 ---
 
@@ -365,6 +369,10 @@ The SDK handles all official wire protocol actions dispatched by the backend:
 | `wait_for` | Polls until an element or label appears on screen | `elementId`, `labelContains`, `timeoutMs` |
 
 ---
+
+## Low-level client
+
+For demos and custom hosts, `createUiClient` / `HostHooks` / `executeLocal` remain public. Prefer `Xecutioner.init` in production apps.
 
 ## License
 

@@ -56,8 +56,32 @@ Mint `sessionId` on the backend and pass the same value into Flutter `Xecutioner
 | `x.waitForClient(sessionId, timeoutMs?)`              | Event-based wait (throws typed `TIMEOUT`)                           |
 | `x.listOnlineSessions()`                              | Multi-device / multi-booking status                                 |
 | `x.requireOnlineSession(id?)`                         | Uses `defaultSessionId` when omitted                                |
+| `x.isOnline(sessionId)`                               | Boolean online check                                                |
+| `x.close()`                                           | Shut down channel and fail pending commands                         |
 
 Low-level `createUiPlugin` remains available if you need the raw plugin only.
+
+### Listen defaults
+
+| Option                 | Default        |
+| ---------------------- | -------------- |
+| `path`                 | `/xecutioner`  |
+| `port`                 | `8787` when listening on a dedicated server |
+| `enabled`              | `true`         |
+| `policy`               | `createAllowAllPolicy()` |
+
+Clients connect to `ws://host:port/path` (or `wss://` behind TLS).
+
+### Environment variables
+
+Used by `createXecutionerFromEnv` (prefix defaults to `XECUTIONER_`):
+
+| Variable                 | Meaning                                      |
+| ------------------------ | -------------------------------------------- |
+| `XECUTIONER_ENABLED`     | `1/true/yes/on` or `0/false/no/off`          |
+| `XECUTIONER_PORT`        | Listen port                                  |
+| `XECUTIONER_HOST`        | Bind host                                    |
+| `XECUTIONER_PATH`        | WebSocket path (default `/xecutioner`)       |
 
 ## Typed errors
 
@@ -76,6 +100,8 @@ try {
 Codes: `CLIENT_UNAVAILABLE` | `NOT_STARTED` | `TIMEOUT` | `POLICY_DENIED` | `UNKNOWN_TOOL` | `PLUGIN_CLOSED`.
 
 ## Policy presets
+
+Default policy is **allow-all** (fine for local demos). Production hosts should tighten:
 
 ```ts
 import {
@@ -105,7 +131,14 @@ const x = createXecutioner({
 });
 ```
 
-`createAllowAllPolicy` remains for local demos only.
+| Preset                     | Behavior                                                |
+| -------------------------- | ------------------------------------------------------- |
+| `createAllowAllPolicy()`   | Allow every tool/action (default; demos only)           |
+| `createAllowlistPolicy()`  | Empty lists deny all; otherwise allow listed tools/actions |
+| `createDenyListPolicy()`   | Deny listed tools/actions; allow the rest               |
+| `createRateLimitPolicy()`  | Concurrent + per-minute caps; optional `inner` engine   |
+
+Client-side Flutter `XecutionerPolicy` (approval / deny / redact patterns) is complementary — backend policy still authorizes tool dispatch.
 
 ## Bind tools without an agent runner
 
@@ -127,15 +160,30 @@ import { toOpenAiTools } from "@xecutioner/adapters/openai";
 import { toAnthropicTools } from "@xecutioner/adapters/anthropic";
 
 const { tools, execute } = toOpenAiTools(x.plugin, sessionId);
+const anthropic = toAnthropicTools(x.plugin, sessionId);
 ```
 
-### Shared loop
+### Optional agent runners
 
 ```ts
+import { createOpenAiAgent } from "@xecutioner/adapters/openai";
+import { createAnthropicAgent } from "@xecutioner/adapters/anthropic";
 import { runWithTools } from "@xecutioner/adapters";
+
+const openaiAgent = createOpenAiAgent(x.plugin, {
+  apiKey: process.env.OPENAI_API_KEY!,
+  model: "gpt-4o-mini",
+});
+
+const anthropicAgent = createAnthropicAgent(x.plugin, {
+  apiKey: process.env.ANTHROPIC_API_KEY!,
+  model: "claude-sonnet-4-5",
+});
 ```
 
-Default system prompt: `UI_CONTROL_SYSTEM_PROMPT` from `@xecutioner/protocol` (override per agent).
+Fetch-based; no hard `openai` / Anthropic SDK dependency. Default system prompt: `UI_CONTROL_SYSTEM_PROMPT` from `@xecutioner/protocol` (override per agent).
+
+`runWithTools` is the shared provider-agnostic loop used by the runners.
 
 ## Optional HTTP handlers (framework-agnostic)
 
@@ -174,7 +222,7 @@ app.post("/executioner/chat", async (req, res) => {
 | `ui_navigate`    | Navigate by screen id                                 |
 | `ui_back`        | Pop one navigation step                               |
 
-Snapshot content is **untrusted**. Adapters / `ui.formatResult` delimit it before it enters model context.
+Snapshot content is **untrusted**. Adapters / `formatToolResultForModel` delimit it before it enters model context.
 
 ## Session model
 
@@ -194,7 +242,7 @@ Agent request  →  waitForClient(sessionId)
 - Disconnect fails in-flight pending commands with `CLIENT_UNAVAILABLE`.
 - Cross-session dispatch is rejected by routing.
 
-## Pairing with Flutter
+## Pairing with clients
 
 Backend owns the id:
 
@@ -214,7 +262,17 @@ await Xecutioner.init(XecutionerConfig(
 ));
 ```
 
-Full Flutter host details: [flutter.md](./flutter.md).
+React Native:
+
+```ts
+await Xecutioner.init({
+  url: "ws://YOUR_HOST:8787/xecutioner",
+  sessionId, // same value
+  // navigation + ExecutionerActions …
+});
+```
+
+Full client guides: [flutter.md](./flutter.md) · [react-native.md](./react-native.md).
 
 ## What stays in your backend
 
@@ -222,12 +280,15 @@ Full Flutter host details: [flutter.md](./flutter.md).
 2. Route auth + i18n mapping for `XecutionerError.code`
 3. Product rules (which booking owns which `sessionId`)
 4. Model API keys
+5. Production policy (allowlist / rate limits)
 
 ## Scripted E2E without a model
 
 ```bash
 pnpm --filter @xecutioner/rn-chat-demo start
 ```
+
+Uses `@xecutioner/testing` `runScriptedAgent` over a live WebSocket — no LLM required.
 
 ## Shutdown
 

@@ -2,7 +2,7 @@
 
 Backend UI-control plugin: WebSocket channel, session router, pending-command tracker, policy presets, and lifecycle helpers.
 
-**Full guide:** [Backend usage](../../docs/backend.md) · Flutter client: [Flutter usage](../../docs/flutter.md)
+**Full guide:** [Backend usage](../../docs/backend.md) · Clients: [Flutter](../../docs/flutter.md) · [React Native](../../docs/react-native.md)
 
 ## Quickstart
 
@@ -31,14 +31,17 @@ Clients connect to `ws://host:8787/xecutioner` with the same `sessionId`.
 
 ## API
 
-| Export                                                                     | Purpose                                     |
-| -------------------------------------------------------------------------- | ------------------------------------------- |
-| `createXecutioner`                                                         | Lifecycle: listen / close / wait / sessions |
-| `createXecutionerFromEnv`                                                  | `XECUTIONER_*` env wiring                   |
-| `createUiPlugin`                                                           | Low-level plugin                            |
-| `waitForClient` (on plugin / instance)                                     | Event-based online wait                     |
-| `XecutionerError`                                                          | Typed errors                                |
-| `handleStatus` / `handleChat`                                              | Framework-agnostic HTTP helpers             |
-| `createAllowlistPolicy` / `createDenyListPolicy` / `createRateLimitPolicy` | Policy presets                              |
+| Export | Purpose |
+| ------ | ------- |
+| `createXecutioner` | Lifecycle: listen / close / wait / sessions |
+| `createXecutionerFromEnv` | `XECUTIONER_*` env wiring |
+| `createUiPlugin` | Low-level plugin |
+| `waitForClient` (on plugin / instance) | Event-based online wait |
+| `XecutionerError` | Typed errors |
+| `handleStatus` / `handleChat` | Framework-agnostic HTTP helpers |
+| `createAllowAllPolicy` / `createAllowlistPolicy` / `createDenyListPolicy` / `createRateLimitPolicy` | Policy presets |
+| `invokeUiTool` / `listToolDefinitions` | Direct tool invoke |
 
-Adapters: `createOpenAiAgent`, `createVercelAiUiTools`, `toOpenAiTools`, … from `@xecutioner/adapters`.
+Default policy is allow-all. Use allowlist + rate-limit for production hosts.
+
+Adapters: `createOpenAiAgent`, `createAnthropicAgent`, `createVercelAiUiTools`, `toOpenAiTools`, … from `@xecutioner/adapters`.

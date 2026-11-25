@@ -2,6 +2,8 @@
 
 Tool exporters and optional UI-tool agent runners for Xecutioner.
 
+Package exports: `.`, `./openai`, `./anthropic`, `./vercel-ai`.
+
 ## Tool binding
 
 ```ts
@@ -11,6 +13,7 @@ import { toAnthropicTools } from "@xecutioner/adapters/anthropic";
 
 const tools = createVercelAiUiTools(plugin, sessionId);
 const { tools: openAiTools, execute } = toOpenAiTools(plugin, sessionId);
+const anthropic = toAnthropicTools(plugin, sessionId);
 ```
 
 ## Agent runners
@@ -35,5 +38,7 @@ const result = await agent.run({
 ```
 
 Uses `UI_CONTROL_SYSTEM_PROMPT` from `@xecutioner/protocol` by default (overridable). Fetch-based; no hard `openai` / Anthropic SDK dependency.
+
+`runWithTools` is the shared provider-agnostic loop. Runners are UI-tool loops only — not full chat products or planners.
 
 See [docs/backend.md](../../docs/backend.md).

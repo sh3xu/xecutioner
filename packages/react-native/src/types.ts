@@ -32,23 +32,27 @@ export type SnapshotContext = {
   tokenBudget?: number;
 };
 
+export type PerformActionRequest = {
+  action: "tap" | "scroll" | "input";
+  elementId: string;
+  text?: string;
+  direction?: "up" | "down" | "left" | "right";
+  amount?: number;
+};
+
+export type ApprovalRequest = {
+  callId: string;
+  action: string;
+  elementId?: string;
+  screenId?: string;
+};
+
 export type HostHooks = {
   onAiActing?: (acting: boolean) => void;
-  onApprovalRequest?: (payload: {
-    callId: string;
-    action: string;
-    elementId?: string;
-    screenId?: string;
-  }) => Promise<boolean>;
+  onApprovalRequest?: (payload: ApprovalRequest) => Promise<boolean>;
   getRootNode: () => HostUiNode | null | undefined;
   /** Optional: apply tap/input/scroll against the live view tree */
-  performAction?: (request: {
-    action: "tap" | "scroll" | "input";
-    elementId: string;
-    text?: string;
-    direction?: "up" | "down" | "left" | "right";
-    amount?: number;
-  }) => Promise<void>;
+  performAction?: (request: PerformActionRequest) => Promise<void>;
   getScreenMeta?: () => { screen?: string; route?: string };
   /**
    * Preferred: full context reader (runtime + declared + auto routes).
